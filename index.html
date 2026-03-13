@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D 지구 정복 타이핑 퀴즈 - 코소보 추가판</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/topojson@3"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Pretendard', sans-serif;
+            background-color: #020617;
+            margin: 0;
+            overflow: hidden;
+            color: #f8fafc;
+            touch-action: none;
+        }
+
+        .stars {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+            background: radial-gradient(ellipse at bottom, #1B2735 0%, #090A0F 100%);
+        }
+
+        .map-container {
+            height: calc(100vh - 200px);
+            position: relative;
+            overflow: hidden;
+            cursor: grab;
+            touch-action: none;
+        }
+
+        .map-container:active {
+            cursor: grabbing;
+        }
+
+        .country {
+            fill: #1e293b;
+            stroke: #334155;
+            stroke-width: 0.3px;
+            transition: fill 0.2s ease;
+            pointer-events: all;
+        }
+
+        .country:hover {
+            fill: #334155;
+        }
+
+        .country.answered {
+            fill: #10b981 !important;
+            stroke: #064e3b;
+        }
+
+        .feature-marker {
+            fill: #38bdf8;
+            stroke: white;
+            stroke-width: 0.5px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .feature-marker.answered {
+            fill: #10b981 !important;
+        }
+
+        .answer-label {
+            fill: white;
+            font-weight: 700;
+            text-shadow: 0px 0px 4px rgba(0,0,0,1);
+            pointer-events: none;
+            user-select: none;
+        }
+
+        #input-panel {
+            display: none;
+            position: absolute;
+            z-index: 100;
+            transform: translate(-50%, -120%);
+        }
+
+        .shake {
+            animation: shake 0.4s ease-in-out;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+
+        #message-overlay {
+            transition: all 0.3s ease;
+            opacity: 0;
+            transform: translate(-50%, -20px);
+        }
+
+        #message-overlay.show {
+            opacity: 1;
+            transform: translate(-50%, 0);
+        }
+
+        #hint-display {
+            font-size: 14px;
+            font-weight: 800;
+            color: #fbbf24;
+            text-align: center;
+            margin-bottom: 4px;
+            min-height: 20px;
+        }
+
+        .ocean {
+            fill: #0f172a;
+        }
+        
+        .stat-val {
+            font-size: 1.25rem;
+            line-height: 1.75rem;
+            font-weight: 900;
+        }
+        .stat-label {
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: -0.025em;
+            color: #94a3b8;
+            font-weight: 700;
+            margin-bottom: 0.25rem;
+        }
+
+        #celebration-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 1000;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            backdrop-blur: 5px;
+        }
+
+        .pixel-character {
+            width: 150px;
+            height: 150px;
+            image-rendering: pixelated;
+            animation: dance 0.6s infinite alternate cubic-bezier(0.45, 0, 0.55, 1);
+        }
+
+        @keyframes dance {
+            from { transform: translateY(0) rotate(-5deg) scale(1); }
+            to { transform: translateY(-30px) rotate(5deg) scale(1.1); }
+        }
+
+        .celebration-text {
+            font-size: 2.5rem;
+            font-weight: 900;
+            margin-top: 20px;
+            text-align: center;
+            background: linear-gradient(to right, #4ade80, #22d3ee);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: fadeIn 0.5s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.8); }
+            to { opacity: 1; transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="stars"></div>
+
+    <div id="celebration-overlay">
+        <div id="pixel-container"></div>
+        <div id="celebration-msg" class="celebration-text">대륙 정복 완료!</div>
+    </div>
+
+    <div class="max-w-7xl mx-auto p-4 md:p-6 h-screen flex flex-col relative z-10">
+        <header class="mb-4 flex flex-col md:flex-row justify-between items-center bg-slate-900/60 backdrop-blur-xl p-4 md:p-6 rounded-3xl border border-white/10 shadow-2xl">
+            <div class="text-center md:text-left mb-4 md:mb-0">
+                <h1 class="text-2xl md:text-3xl font-black bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 to-cyan-400 mb-1">3D 지구 정복 퀴즈 🌍</h1>
+                <p class="text-slate-400 text-xs md:text-sm">데이터 보강 완료! 모든 나라와 바다를 정복하세요.</p>
+            </div>
+            
+            <div class="grid grid-cols-3 sm:grid-cols-5 gap-4 md:gap-8 bg-black/40 p-4 rounded-2xl border border-white/5 w-full md:w-auto">
+                <div class="text-center">
+                    <p class="stat-label">남은 나라</p>
+                    <p id="rem-country" class="stat-val text-white">-</p>
+                </div>
+                <div class="text-center">
+                    <p class="stat-label">남은 바다/만</p>
+                    <p id="rem-water" class="stat-val text-white">-</p>
+                </div>
+                <div class="text-center hidden sm:block">
+                    <p class="stat-label">발견 지역</p>
+                    <p id="count-display" class="stat-val text-emerald-400">0</p>
+                </div>
+                <div class="text-center">
+                    <p class="stat-label">SCORE</p>
+                    <p id="score-display" class="stat-val text-cyan-400">0</p>
+                </div>
+                <div class="text-center hidden sm:block">
+                    <p class="stat-label">정답률</p>
+                    <p id="accuracy-display" class="stat-val text-white">0%</p>
+                </div>
+            </div>
+        </header>
+
+        <main class="relative flex-grow">
+            <div id="message-overlay" class="absolute top-4 left-1/2 z-50 px-8 py-3 rounded-2xl font-bold text-white shadow-2xl pointer-events-none">
+                메시지
+            </div>
+
+            <div id="input-panel" class="bg-slate-900/95 border-2 border-emerald-500/50 backdrop-blur-lg p-3 rounded-2xl shadow-2xl w-64">
+                <div class="flex flex-col gap-2">
+                    <div id="hint-display"></div>
+                    <p id="feature-type-label" class="text-[10px] uppercase font-bold text-emerald-400 px-1"></p>
+                    <input type="text" id="answer-input" placeholder="이름을 입력하세요 (KO/EN)" 
+                        class="bg-black/60 border border-white/10 text-white px-3 py-2 rounded-xl focus:outline-none focus:border-emerald-500 w-full text-sm">
+                    <button id="submit-btn" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-1.5 rounded-xl text-sm transition-all active:scale-95">확인</button>
+                </div>
+            </div>
+
+            <div id="map-canvas" class="map-container">
+                <svg id="world-map" style="width: 100%; height: 100%;"></svg>
+            </div>
+
+            <div class="absolute bottom-4 left-4 flex gap-2">
+                <div class="bg-slate-900/60 backdrop-blur px-4 py-3 rounded-2xl border border-white/10 text-xs text-slate-300 flex flex-col gap-1 shadow-lg">
+                    <span>🖱️ 드래그/터치: 회전 | 🎡 휠/핀치: 확대</span>
+                    <span class="text-emerald-400 font-bold">💡 3회 오답 시 초성 힌트 제공</span>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let score = 0;
+        let foundCount = 0;
+        let attemptCount = 0;
+        let failCount = 0;
+        let activeFeature = null;
+        let worldData;
+        let continentCompletion = new Set();
+        
+        const svg = d3.select("#world-map");
+        const g = svg.append("g");
+        const globe = g.append("circle").attr("class", "ocean");
+        const countriesGroup = g.append("g").attr("class", "countries-layer");
+        const markersGroup = g.append("g").attr("class", "markers-layer");
+        const labelGroup = g.append("g").attr("class", "labels-layer").style("pointer-events", "none");
+        
+        let projection, path;
+
+        function updateDimensions() {
+            const w = document.getElementById("map-canvas").clientWidth;
+            const h = document.getElementById("map-canvas").clientHeight;
+            if (w === 0 || h === 0) return;
+            const radius = Math.min(w, h) / 2.2;
+
+            projection = d3.geoOrthographic()
+                .scale(radius)
+                .translate([w / 2, h / 2])
+                .clipAngle(90)
+                .rotate([0, 0]);
+
+            path = d3.geoPath().projection(projection);
+            globe.attr("cx", w / 2).attr("cy", h / 2).attr("r", radius);
+            draw();
+            updateStatusBar();
+        }
+
+        const drag = d3.drag().on("drag", (event) => {
+            const rotate = projection.rotate();
+            const k = 75 / projection.scale();
+            projection.rotate([
+                rotate[0] + event.dx * k,
+                rotate[1] - event.dy * k
+            ]);
+            draw();
+            hideInput();
+        });
+
+        svg.call(drag);
+
+        const zoom = d3.zoom()
+            .scaleExtent([0.8, 200])
+            .on("zoom", (event) => {
+                const w = document.getElementById("map-canvas").clientWidth;
+                const h = document.getElementById("map-canvas").clientHeight;
+                const baseRadius = Math.min(w, h) / 2.2;
+                projection.scale(baseRadius * event.transform.k);
+                globe.attr("r", projection.scale());
+                draw();
+            });
+
+        svg.call(zoom).on("dblclick.zoom", null);
+
+        function getChoseong(text) {
+            const choseong = ["ㄱ", "ㄲ", "ㄴ", "ㄷ", "ㄸ", "ㄹ", "ㅁ", "ㅂ", "ㅃ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅉ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"];
+            let result = "";
+            if (!text) return "";
+            for (let char of text) {
+                const code = char.charCodeAt(0) - 44032;
+                if (code > -1 && code < 11172) result += choseong[Math.floor(code / 588)];
+                else result += char;
+            }
+            return result;
+        }
+
+        const waterFeatures = [
+            { id: "o1", names: ["태평양", "Pacific Ocean"], lat: 0, lng: -160, type: "대양" },
+            { id: "o2", names: ["대서양", "Atlantic Ocean"], lat: 0, lng: -30, type: "대양" },
+            { id: "o3", names: ["인도양", "Indian Ocean"], lat: -20, lng: 80, type: "대양" },
+            { id: "o4", names: ["북극해", "Arctic Ocean"], lat: 80, lng: 0, type: "대양" },
+            { id: "o5", names: ["남극해", "Southern Ocean"], lat: -65, lng: 0, type: "대양" },
+            { id: "s1", names: ["지중해", "Mediterranean Sea"], lat: 35, lng: 18, type: "바다" },
+            { id: "s2", names: ["홍해", "Red Sea"], lat: 21, lng: 38, type: "바다" },
+            { id: "s3", names: ["카리브해", "Caribbean Sea"], lat: 15, lng: -75, type: "바다" },
+            { id: "s4", names: ["동해", "East Sea", "Sea of Japan"], lat: 38, lng: 134, type: "바다" },
+            { id: "s5", names: ["남중국해", "South China Sea"], lat: 15, lng: 115, type: "바다" },
+            { id: "s6", names: ["흑해", "Black Sea"], lat: 43.4, lng: 34.5, type: "바다" },
+            { id: "s7", names: ["카스피해", "Caspian Sea"], lat: 42, lng: 51, type: "바다" },
+            { id: "s8", names: ["아라비아해", "Arabian Sea"], lat: 15, lng: 65, type: "바다" },
+            { id: "s9", names: ["베링해", "Bering Sea"], lat: 58, lng: -175, type: "바다" },
+            { id: "s10", names: ["산호해", "Coral Sea"], lat: -18, lng: 155, type: "바다" },
+            { id: "s11", names: ["발트해", "Baltic Sea"], lat: 58.5, lng: 20, type: "바다" },
+            { id: "b1", names: ["멕시코만", "Gulf of Mexico"], lat: 25, lng: -90, type: "만" },
+            { id: "b2", names: ["페르시아만", "Persian Gulf"], lat: 26, lng: 52, type: "만" },
+            { id: "b3", names: ["허드슨만", "Hudson Bay"], lat: 60, lng: -85, type: "만" },
+            { id: "b4", names: ["벵골만", "Bay of Bengal"], lat: 15, lng: 88, type: "만" },
+            { id: "b5", names: ["기니만", "Gulf of Guinea"], lat: 0, lng: 2, type: "만" },
+            { id: "b6", names: ["아덴만", "Gulf of Aden"], lat: 12.5, lng: 48, type: "만" },
+            { id: "b7", names: ["알래스카만", "Gulf of Alaska"], lat: 57, lng: -145, type: "만" },
+            { id: "b8", names: ["태국만", "Gulf of Thailand"], lat: 10, lng: 101, type: "만" },
+            { id: "st1", names: ["베링 해협", "Bering Strait"], lat: 66, lng: -169, type: "해협" },
+            { id: "is1", names: ["싱가포르", "Singapore"], lat: 1.35, lng: 103.8, type: "나라" },
+            { id: "is2", names: ["하와이", "Hawaii"], lat: 21.3, lng: -157.8, type: "지역" },
+            { id: "is3", names: ["그린란드", "Greenland"], lat: 72, lng: -40, type: "지역" }
+        ];
+
+        // 대륙별 매핑 (195개국 기준 + 코소보 951 추가)
+        const continents = {
+            "Asia": ["004","031","048","050","051","064","096","116","156","158","268","356","360","364","368","376","392","398","400","408","410","414","417","418","422","458","462","496","512","524","586","608","634","682","702","704","760","762","764","784","792","795","818","860","887"],
+            "Europe": ["008","020","040","056","070","100","112","191","203","208","233","246","250","276","300","348","352","372","380","428","438","440","442","470","492","498","499","528","578","616","620","642","643","688","703","705","724","752","756","804","807","826", "951"],
+            "Africa": ["012","024","072","108","120","132","140","148","174","178","180","204","231","232","262","266","270","288","324","384","404","426","430","434","450","454","466","478","480","504","508","516","562","566","646","678","686","690","694","706","710","716","728","729","748","768","788","800","818","834","854","894"],
+            "NorthAmerica": ["028","044","052","060","084","124","136","188","192","212","214","222","304","308","320","332","340","388","484","500","558","591","630","659","662","670","780","796","840","850"],
+            "SouthAmerica": ["032","068","076","152","170","218","328","600","604","740","858","862"],
+            "Oceania": ["016","036","090","184","242","296","548","554","570","583","584","585","598","612","674","776","798","876","882"]
+        };
+
+        const countryNames = {
+            "004": ["아프가니스탄", "Afghanistan"], "008": ["알바니아", "Albania"], "010": ["남극", "Antarctica"], "012": ["알제리", "Algeria"], "016": ["아메리칸사모아", "American Samoa"], "020": ["안도라", "Andorra"], "024": ["앙골라", "Angola"], "028": ["앤티가 바부다", "Antigua and Barbuda"], "031": ["아제르바이잔", "Azerbaijan"], "032": ["아르헨티나", "Argentina"], "036": ["호주", "Australia"], "040": ["오스트리아", "Austria"], "044": ["바하마", "Bahamas"], "048": ["바레인", "Bahrain"], "050": ["방글라데시", "Bangladesh"], "051": ["아르메니아", "Armenia"], "052": ["바베이도스", "Barbados"], "056": ["벨기에", "Belgium"], "064": ["부탄", "Bhutan"], "068": ["볼리비아", "Bolivia"], "070": ["보스니아 헤르체고비나", "Bosnia and Herzegovina"], "072": ["보츠와나", "Botswana"], "076": ["브라질", "Brazil"], "084": ["벨리즈", "Belize"], "090": ["솔로몬 제도", "Solomon Islands"], "092": ["영국령 버진아일랜드", "British Virgin Islands"], "096": ["브루나이", "Brunei"], "100": ["불가리아", "Bulgaria"], "104": ["미얀마", "Myanmar"], "108": ["부룬디", "Burundi"], "112": ["벨라루스", "Belarus"], "116": ["캄보디아", "Cambodia"], "120": ["카메룬", "Cameroon"], "124": ["캐나다", "Canada"], "132": ["카보베르데", "Cape Verde"], "140": ["중앙아프리카 공화국", "CAR"], "144": ["스리랑카", "Sri Lanka"], "148": ["차드", "Chad"], "152": ["칠레", "Chile"], "156": ["중국", "China"], "158": ["대만", "Taiwan"], "170": ["콜롬비아", "Colombia"], "174": ["코모로", "Comoros"], "178": ["콩고", "Congo"], "180": ["콩고 민주 공화국", "DR Congo"], "188": ["코스타리카", "Costa Rica"], "191": ["크로아티아", "Croatia"], "192": ["쿠바", "Cuba"], "196": ["키프로스", "Cyprus"], "203": ["체코", "Czechia"], "204": ["베냉", "Benin"], "208": ["덴마크", "Denmark"], "212": ["도미니카", "Dominica"], "214": ["도미니카 공화국", "Dominican Republic"], "218": ["에콰도르", "Ecuador"], "222": ["엘살바도르", "El Salvador"], "226": ["적도 기니", "Equatorial Guinea"], "231": ["에티오피아", "Ethiopia"], "232": ["에리트레아", "Eritrea"], "233": ["에스토니아", "Estonia"], "234": ["페로 제도", "Faroe Islands"], "238": ["포클랜드 제도", "Falkland Islands"], "242": ["피지", "Fiji"], "246": ["핀란드", "Finland"], "248": ["올란드 제도", "Aland Islands"], "250": ["프랑스", "France"], "254": ["프랑스령 기아나", "French Guiana"], "258": ["프랑스령 폴리네시아", "French Polynesia"], "260": ["프랑스령 남부 및 남극 지역", "French Southern Territories"], "262": ["지부티", "Djibouti"], "266": ["가봉", "Gabon"], "268": ["조지아", "Georgia"], "270": ["감비아", "Gambia"], "275": ["팔레스타인", "Palestine"], "276": ["독일", "Germany"], "288": ["가나", "Ghana"], "292": ["지브롤터", "Gibraltar"], "296": ["키리바시", "Kiribati"], "300": ["그리스", "Greece"], "304": ["그린란드", "Greenland"], "308": ["그레나다", "Grenada"], "312": ["과들루프", "Guadeloupe"], "316": ["괌", "Guam"], "320": ["과테말라", "Guatemala"], "324": ["기니", "Guinea"], "328": ["가이아나", "Guyana"], "332": ["아이티", "Haiti"], "336": ["바티칸 시국", "Vatican City"], "340": ["온두라스", "Honduras"], "344": ["홍콩", "Hong Kong"], "348": ["헝가리", "Hungary"], "352": ["아이슬란드", "Iceland"], "356": ["인도", "India"], "360": ["인도네시아", "Indonesia"], "364": ["이란", "Iran"], "368": ["이라크", "Iraq"], "372": ["아일랜드", "Ireland"], "376": ["이스라엘", "Israel"], "380": ["이탈리아", "Italy"], "384": ["코트디부아르", "Ivory Coast"], "388": ["자메이카", "Jamaica"], "392": ["일본", "Japan"], "398": ["카자흐스탄", "Kazakhstan"], "400": ["요르단", "Jordan"], "404": ["케냐", "Kenya"], "408": ["북한", "North Korea"], "410": ["대한민국", "한국", "Korea", "South Korea"], "414": ["쿠웨이트", "Kuwait"], "417": ["키르기스스탄", "Kyrgyzstan"], "418": ["라오스", "Laos"], "422": ["레바논", "Lebanon"], "426": ["레소토", "Lesotho"], "428": ["라트비아", "Latvia"], "430": ["라이베리아", "Liberia"], "434": ["리비아", "Libya"], "438": ["리히텐슈타인", "Liechtenstein"], "440": ["리투아니아", "Lithuania"], "442": ["룩셈부르크", "Luxembourg"], "446": ["마카오", "Macau"], "450": ["마다가스카르", "Madagascar"], "454": ["말라위", "Malawi"], "458": ["말레이시아", "Malaysia"], "462": ["몰디브", "Maldives"], "466": ["말리", "Mali"], "470": ["몰타", "Malta"], "474": ["마르티니크", "Martinique"], "478": ["모리타니", "Mauritania"], "480": ["모리셔스", "Mauritius"], "484": ["멕시코", "Mexico"], "492": ["모나코", "Monaco"], "496": ["몽골", "Mongolia"], "498": ["몰도바", "Moldova"], "499": ["몬테네그로", "Montenegro"], "500": ["몬세라트", "Montserrat"], "504": ["모로코", "Morocco"], "508": ["모잠비크", "Mozambique"], "512": ["오만", "Oman"], "516": ["나미비아", "Namibia"], "520": ["나우루", "Nauru"], "524": ["네팔", "Nepal"], "528": ["네덜란드", "Netherlands"], "531": ["퀴라소", "Curacao"], "540": ["뉴칼레도니아", "New Caledonia"], "548": ["바누아투", "Vanuatu"], "554": ["뉴질랜드", "New Zealand"], "558": ["니카라과", "Nicaragua"], "562": ["니제르", "Niger"], "566": ["나이지리아", "Nigeria"], "570": ["니우에", "Niue"], "574": ["노퍽 섬", "Norfolk Island"], "578": ["노르웨이", "Norway"], "580": ["북마리아나 제도", "Northern Mariana Islands"], "583": ["미크로네시아", "Micronesia"], "584": ["마셜 제도", "Marshall Islands"], "585": ["팔라우", "Palau"], "586": ["파키스탄", "Pakistan"], "591": ["파나마", "Panama"], "598": ["파푸아뉴기니", "Papua New Guinea"], "600": ["파라과이", "Paraguay"], "604": ["페루", "Peru"], "608": ["필리핀", "Philippines"], "612": ["핏케언 제도", "Pitcairn Islands"], "616": ["폴란드", "Poland"], "620": ["포르투갈", "Portugal"], "624": ["기니비사우", "Guinea-Bissau"], "626": ["동티모르", "Timor-Leste"], "630": ["푸에르토리코", "Puerto Rico"], "634": ["카타르", "Qatar"], "638": ["레위니옹", "Reunion"], "642": ["루마니아", "Romania"], "643": ["러시아", "Russia"], "646": ["르완다", "Rwanda"], "652": ["생바르텔레미", "Saint Barthelemy"], "654": ["세인트헬레나", "Saint Helena"], "659": ["세인트키츠 네비스", "Saint Kitts and Nevis"], "660": ["앵귈라", "Anguilla"], "662": ["세인트루시아", "Saint Lucia"], "663": ["생마르탱", "Saint Martin"], "666": ["생피에르 미클롱", "Saint Pierre and Miquelon"], "670": ["세인트빈센트 그레나딘", "Saint Vincent and the Grenadines"], "674": ["사모아", "Samoa"], "678": ["상투메 프린시페", "Sao Tome and Principe"], "682": ["사우디아라비아", "Saudi Arabia"], "686": ["세네갈", "Senegal"], "688": ["세르비아", "Serbia"], "690": ["세이셸", "Seychelles"], "694": ["시에라리온", "Sierra Leone"], "702": ["싱가포르", "Singapore"], "703": ["슬로바키아", "Slovakia"], "704": ["베트남", "Vietnam"], "705": ["슬로베니아", "Slovenia"], "706": ["소말리아", "Somalia"], "710": ["남아프리카 공화국", "South Africa"], "716": ["짐바브웨", "Zimbabwe"], "724": ["스페인", "Spain"], "728": ["남수단", "South Sudan"], "729": ["수단", "Sudan"], "732": ["서사하라", "Western Sahara"], "740": ["수리남", "Suriname"], "744": ["스발바르 얀마옌 제도", "Svalbard and Jan Mayen"], "748": ["에스와티니", "Eswatini"], "752": ["스웨덴", "Sweden"], "756": ["스위스", "Switzerland"], "760": ["시리아", "Syria"], "762": ["타지키스탄", "Tajikistan"], "764": ["태국", "Thailand"], "768": ["토고", "Togo"], "772": ["토켈라우", "Tokelau"], "776": ["통가", "Tonga"], "780": ["트리니다드 토바고", "Trinidad and Tobago"], "784": ["아랍에미리트", "UAE"], "788": ["튀니지", "Tunisia"], "792": ["튀르키예", "터키", "Turkey"], "795": ["투르크메니스탄", "Turkmenistan"], "796": ["터크스 케이커스 제도", "Turks and Caicos Islands"], "798": ["투발루", "Tuvalu"], "800": ["우간다", "Uganda"], "804": ["우크라이나", "Ukraine"], "807": ["북마케도니아", "North Macedonia"], "818": ["이집트", "Egypt"], "826": ["영국", "UK"], "834": ["탄자니아", "Tanzania"], "840": ["미국", "USA", "United States"], "850": ["미국령 버진아일랜드", "US Virgin Islands"], "854": ["부르키나파소", "Burkina Faso"], "858": ["우루과이", "Uruguay"], "860": ["우즈베키스탄", "Uzbekistan"], "862": ["베네수엘라", "Venezuela"], "876": ["바누아투", "Vanuatu"], "882": ["사모아", "Samoa"], "887": ["예멘", "Yemen"], "894": ["잠비아", "Zambia"], "211": ["팔레스타인", "Palestine"], "951": ["코소보", "Kosovo"]
+        };
+
+        const answeredIds = new Set();
+        const answeredLabels = [];
+
+        async function initGame() {
+            try {
+                const response = await fetch("https://unpkg.com/world-atlas@2.0.2/countries-110m.json");
+                worldData = await response.json();
+                updateDimensions();
+            } catch (error) {
+                console.error("Map load error", error);
+            }
+        }
+
+        function draw() {
+            if (!worldData) return;
+            const countries = topojson.feature(worldData, worldData.objects.countries).features;
+            const countryPaths = countriesGroup.selectAll(".country").data(countries);
+            countryPaths.enter().append("path").attr("class", "country")
+                .on("click", function(event, d) {
+                    event.stopPropagation();
+                    const centroid = d3.geoCentroid(d);
+                    if (isBackside(centroid)) return;
+                    const countryId = String(d.id).padStart(3, '0');
+                    if (!countryNames[countryId]) return;
+                    if (answeredIds.has(countryId)) return;
+                    showInput(event, { id: countryId, type: "나라", element: this, data: d });
+                })
+                .merge(countryPaths)
+                .attr("d", path)
+                .classed("answered", d => answeredIds.has(String(d.id).padStart(3, '0')));
+
+            const markerCircles = markersGroup.selectAll(".feature-marker").data(waterFeatures);
+            markerCircles.enter().append("circle").attr("class", "feature-marker")
+                .attr("r", 4)
+                .on("click", function(event, d) {
+                    event.stopPropagation();
+                    if (isBackside([d.lng, d.lat])) return;
+                    if (answeredIds.has(d.id)) return;
+                    showInput(event, { ...d, element: this });
+                })
+                .merge(markerCircles)
+                .each(function(d) {
+                    const visible = !isBackside([d.lng, d.lat]);
+                    const projected = projection([d.lng, d.lat]);
+                    d3.select(this)
+                        .attr("cx", projected ? projected[0] : 0)
+                        .attr("cy", projected ? projected[1] : 0)
+                        .style("display", (visible && projected) ? "block" : "none")
+                        .classed("answered", answeredIds.has(d.id));
+                });
+
+            const labels = labelGroup.selectAll(".answer-label").data(answeredLabels);
+            labels.enter().append("text").attr("class", "answer-label")
+                .attr("text-anchor", "middle")
+                .merge(labels)
+                .each(function(d) {
+                    let coords = d.feature.data ? d3.geoCentroid(d.feature.data) : [d.feature.lng, d.feature.lat];
+                    const visible = !isBackside(coords);
+                    const projected = projection(coords);
+                    const scaleFactor = projection.scale() / 500;
+                    d3.select(this)
+                        .attr("x", projected ? projected[0] : 0)
+                        .attr("y", projected ? projected[1] : 0)
+                        .text(d.name)
+                        .style("display", (visible && projected) ? "block" : "none")
+                        .style("font-size", Math.max(6, 10 * scaleFactor) + "px");
+                });
+        }
+
+        function isBackside(coords) {
+            const r = projection.rotate();
+            const center = [-r[0], -r[1]];
+            const distance = d3.geoDistance(center, coords);
+            return distance > Math.PI / 2;
+        }
+
+        function updateStatusBar() {
+            const answeredCountries = Array.from(answeredIds).filter(id => countryNames[id]).length;
+            const answeredWaters = Array.from(answeredIds).filter(id => waterFeatures.some(f => f.id === id)).length;
+            const totalCountries = Object.keys(countryNames).length;
+            const totalWaters = waterFeatures.length;
+
+            document.getElementById("rem-country").innerText = totalCountries - answeredCountries;
+            document.getElementById("rem-water").innerText = totalWaters - answeredWaters;
+            document.getElementById("count-display").innerText = foundCount;
+            document.getElementById("score-display").innerText = score;
+            const accuracy = attemptCount > 0 ? Math.round((foundCount / attemptCount) * 100) : 0;
+            document.getElementById("accuracy-display").innerText = `${accuracy}%`;
+        }
+
+        function checkContinentCompletion() {
+            for (const [name, ids] of Object.entries(continents)) {
+                if (continentCompletion.has(name)) continue;
+                const isCompleted = ids.every(id => answeredIds.has(id));
+                if (isCompleted) {
+                    continentCompletion.add(name);
+                    triggerCelebration(name);
+                }
+            }
+        }
+
+        const pixelAssets = {
+            "Asia": "🐼", "Europe": "⚔️", "Africa": "🦁", "NorthAmerica": "🦅", "SouthAmerica": "🦙", "Oceania": "🦘"
+        };
+        const continentKR = {
+            "Asia": "아시아", "Europe": "유럽", "Africa": "아프리카", "NorthAmerica": "북아메리카", "SouthAmerica": "남아메리카", "Oceania": "오세아니아"
+        };
+
+        function triggerCelebration(continent) {
+            const overlay = document.getElementById("celebration-overlay");
+            const container = document.getElementById("pixel-container");
+            const text = document.getElementById("celebration-msg");
+            
+            container.innerHTML = `<div class="pixel-character" style="font-size: 100px; display: flex; align-items: center; justify-content: center;">${pixelAssets[continent]}</div>`;
+            text.innerText = `${continentKR[continent]} 대륙 완전 정복!`;
+            
+            overlay.style.display = "flex";
+            setTimeout(() => {
+                overlay.style.display = "none";
+            }, 5000);
+        }
+
+        function showInput(event, feature) {
+            activeFeature = feature;
+            failCount = 0;
+            const panel = document.getElementById("input-panel");
+            const input = document.getElementById("answer-input");
+            const label = document.getElementById("feature-type-label");
+            const hint = document.getElementById("hint-display");
+            hint.innerText = "";
+            label.innerText = feature.type;
+            input.value = "";
+            panel.style.display = "block";
+            const clientX = event.clientX || (event.touches ? event.touches[0].clientX : 0);
+            const clientY = event.clientY || (event.touches ? event.touches[0].clientY : 0);
+            panel.style.left = clientX + "px";
+            panel.style.top = (clientY - 20) + "px";
+            input.focus();
+        }
+
+        function hideInput() {
+            document.getElementById("input-panel").style.display = "none";
+            activeFeature = null;
+            failCount = 0;
+        }
+
+        function checkAnswer() {
+            if (!activeFeature) return;
+            attemptCount++;
+            const inputVal = document.getElementById("answer-input").value.trim().toLowerCase().replace(/\s/g, "");
+            if (!inputVal) return;
+            
+            let isCorrect = false, displayName = "";
+            let possibleNames = activeFeature.names || countryNames[activeFeature.id] || [];
+            
+            if (possibleNames.length === 0) {
+                hideInput();
+                return;
+            }
+
+            isCorrect = possibleNames.some(name => name.toLowerCase().replace(/\s/g, "") === inputVal);
+            displayName = possibleNames[0];
+            
+            if (isCorrect) success(displayName);
+            else fail(displayName);
+            updateStatusBar();
+        }
+
+        function success(name) {
+            score += 10; foundCount += 1;
+            answeredIds.add(activeFeature.id);
+            answeredLabels.push({ feature: activeFeature, name: name });
+            showToast(`정답! ${name} 🎉`, "bg-emerald-500");
+            draw(); 
+            hideInput();
+            checkContinentCompletion();
+        }
+
+        function fail(displayName) {
+            failCount++;
+            const input = document.getElementById("answer-input");
+            const hintDisplay = document.getElementById("hint-display");
+            input.classList.add("shake", "border-red-500");
+            setTimeout(() => input.classList.remove("shake", "border-red-500"), 400);
+            if (failCount >= 3) {
+                hintDisplay.innerText = `힌트: ${getChoseong(displayName)}`;
+                showToast(`초성 힌트! 💡`, "bg-amber-500");
+            } else showToast("틀렸어! 다시 해봐.", "bg-red-500");
+        }
+
+        function showToast(msg, colorClass) {
+            const toast = document.getElementById("message-overlay");
+            toast.innerText = msg;
+            toast.className = `absolute top-4 left-1/2 z-50 px-8 py-3 rounded-2xl font-bold text-white shadow-2xl pointer-events-none show ${colorClass}`;
+            setTimeout(() => toast.classList.remove("show"), 1500);
+        }
+
+        document.getElementById("submit-btn").addEventListener("click", checkAnswer);
+        document.getElementById("answer-input").addEventListener("keypress", (e) => { if (e.key === "Enter") checkAnswer(); });
+        svg.on("click", () => hideInput());
+        window.addEventListener('load', initGame);
+        window.addEventListener('resize', updateDimensions);
+    </script>
+</body>
+</html>
